@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LoRa Mesh — Live Gateway</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --g:#00ffaa; --gd:#00dd88; --a:#ffcc00; --r:#ff4466; --b:#22ddff; --pu:#cc88ff;
+  --bg:#010a06; --panel:rgba(0,14,7,0.97); --bdr:rgba(0,255,160,0.28);
+  --txt:#d4ffe8; --dim:rgba(0,255,160,0.6); --bright:#f0fff8;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
+  font-family:'Share Tech Mono',monospace;color:var(--txt);}
+body::before{content:'';position:fixed;inset:0;z-index:9000;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.07) 2px,rgba(0,0,0,.07) 4px);
+  animation:scr 10s linear infinite;}
+body::after{content:'';position:fixed;inset:0;z-index:8999;pointer-events:none;
+  background:radial-gradient(ellipse 60% 60% at 50% 50%,transparent 55%,rgba(0,0,0,.6) 100%);}
+@keyframes scr{from{background-position:0 0}to{background-position:0 100px}}
+
+/* ─── LAYOUT ─────────────────────────── */
+#app{
+  display:grid;
+  grid-template-rows:54px 1fr 64px 106px;
+  grid-template-columns:284px 1fr 284px;
+  grid-template-areas:
+    "hdr  hdr  hdr"
+    "left map  right"
+    "wave wave wave"
+    "log  log  log";
+  width:100vw;height:100vh;
+  gap:1px;background:rgba(0,255,160,0.22);
+}
+
+/* ─── HEADER ─────────────────────────── */
+#hdr{
+  grid-area:hdr;background:rgba(0,9,4,.99);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;position:relative;overflow:hidden;
+}
+#hdr::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent 0%,var(--g) 35%,var(--gd) 65%,transparent 100%);
+  animation:hglow 3s ease-in-out infinite;
+}
+@keyframes hglow{0%,100%{opacity:.25}50%{opacity:1}}
+.logo{
+  font-family:'Orbitron',monospace;font-weight:900;font-size:18px;letter-spacing:5px;
+  color:var(--g);text-shadow:0 0 22px var(--g),0 0 55px rgba(0,255,160,.25);
+}
+.logo em{color:var(--a);font-style:normal;}
+.logo sub{font-size:9px;letter-spacing:2px;color:rgba(0,255,160,.55);vertical-align:middle;margin-left:8px;}
+.pills{display:flex;gap:18px;align-items:center;}
+.pill{display:flex;align-items:center;gap:5px;font-size:10px;letter-spacing:.8px;color:var(--dim);}
+.pill b{color:var(--bright);font-weight:normal;}
+.led{width:6px;height:6px;border-radius:50%;background:var(--g);box-shadow:0 0 9px var(--g);
+  animation:blink 1.5s ease-in-out infinite;}
+.led.amber{background:var(--a);box-shadow:0 0 9px var(--a);}
+.led.red{background:var(--r);box-shadow:0 0 9px var(--r);}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+#clock{font-family:'Orbitron',monospace;font-size:13px;letter-spacing:2px;color:var(--g);
+  text-shadow:0 0 14px rgba(0,255,160,.5);}
+
+/* ─── PANELS ─────────────────────────── */
+.panel{background:var(--panel);padding:12px 13px;}
+.ptitle{
+  font-family:'Orbitron',monospace;font-size:8px;letter-spacing:3px;
+  color:var(--g);opacity:.8;text-transform:uppercase;
+  margin-bottom:11px;display:flex;align-items:center;gap:7px;
+}
+.ptitle::after{content:'';flex:1;height:1px;background:rgba(0,255,160,.25);}
+
+/* ─── LEFT PANEL ─────────────────────── */
+#left{grid-area:left;overflow-y:auto;overflow-x:hidden;}
+#left::-webkit-scrollbar{width:3px;}
+#left::-webkit-scrollbar-thumb{background:rgba(0,255,160,.25);}
+
+.add-btn{
+  width:100%;padding:7px 0;margin-bottom:10px;
+  border:1px dashed rgba(0,255,160,.4);background:transparent;
+  color:var(--g);font-family:inherit;font-size:10px;letter-spacing:1.5px;cursor:pointer;
+  border-radius:2px;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.add-btn:hover{background:rgba(0,255,160,.07);border-color:var(--g);
+  box-shadow:0 0 14px rgba(0,255,160,.12);}
+
+.ncard{
+  background:rgba(0,255,160,.028);border:1px solid rgba(0,255,160,.2);
+  border-radius:2px;padding:9px 11px;margin-bottom:8px;position:relative;
+  transition:border-color .2s,background .2s;
+}
+.ncard.is-active{border-color:rgba(0,255,160,.5);}
+.ncard.is-active::before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:2px;
+  background:var(--g);box-shadow:0 0 10px var(--g);
+}
+.ncard.is-tx{
+  border-color:rgba(255,204,0,.7);background:rgba(255,204,0,.04);
+  animation:cflash .35s ease;
+}
+.ncard.is-tx::before{background:var(--a);box-shadow:0 0 12px var(--a);}
+@keyframes cflash{0%,100%{opacity:1}40%{opacity:.65}}
+
+.nc-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;}
+.nc-name{font-size:12px;color:var(--bright);letter-spacing:.8px;font-weight:normal;}
+.nc-hex{font-size:9px;color:var(--a);margin-top:1px;}
+.nc-right{text-align:right;font-size:9px;}
+.nc-rssi{font-weight:normal;}
+.nc-dist{color:rgba(0,255,160,.55);margin-top:1px;}
+
+.nc-metrics{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin-bottom:6px;}
+.nc-m .lbl{display:block;font-size:8px;color:rgba(0,255,160,.55);letter-spacing:.5px;margin-bottom:1px;}
+.nc-m .val{font-size:11px;color:var(--bright);}
+.nc-battrow{grid-column:1/-1;margin-top:4px;}
+.battbg{height:3px;background:rgba(0,255,160,.1);border-radius:2px;}
+.battfill{height:100%;border-radius:2px;transition:width 1.2s;}
+.battfill.hi{background:var(--g);box-shadow:0 0 5px var(--g);}
+.battfill.mid{background:var(--a);box-shadow:0 0 5px var(--a);}
+.battfill.low{background:var(--r);box-shadow:0 0 5px var(--r);}
+
+.hop-chain{display:flex;align-items:center;gap:3px;margin-bottom:4px;}
+.hc-label{font-size:8px;letter-spacing:.5px;}
+.hc-node{font-size:8px;color:var(--a);}
+.hc-gw{font-size:8px;color:var(--g);}
+.hc-line{flex:1;height:1px;background:linear-gradient(90deg,var(--pu)88,transparent);}
+.hc-relay{
+  width:8px;height:8px;border-radius:50%;
+  background:rgba(204,136,255,.25);border:1px solid rgba(204,136,255,.7);
+  flex-shrink:0;display:flex;align-items:center;justify-content:center;
+  font-size:6px;color:rgba(204,136,255,.9);
+}
+.nc-uptime{font-size:8px;color:rgba(0,255,160,.45);margin-bottom:6px;}
+
+.nc-btns{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;}
+.ncbtn{
+  padding:4px 0;border:1px solid rgba(0,255,160,.22);background:transparent;
+  color:rgba(0,255,160,.65);font-family:inherit;font-size:8px;letter-spacing:.5px;
+  cursor:pointer;border-radius:1px;transition:all .18s;
+}
+.ncbtn:hover{background:rgba(0,255,160,.09);color:var(--g);border-color:rgba(0,255,160,.6);}
+.ncbtn.btn-send{border-color:rgba(255,204,0,.35);color:rgba(255,204,0,.8);}
+.ncbtn.btn-send:hover{background:rgba(255,204,0,.1);border-color:var(--a);color:var(--a);}
+.ncbtn.btn-del{border-color:rgba(255,68,102,.25);color:rgba(255,68,102,.65);}
+.ncbtn.btn-del:hover{background:rgba(255,68,102,.09);border-color:var(--r);color:var(--r);}
+
+/* ─── MAP ────────────────────────────── */
+#map{grid-area:map;position:relative;background:#010805;overflow:hidden;cursor:crosshair;}
+#mapCanvas{position:absolute;inset:0;width:100%;height:100%;}
+.mc{
+  position:absolute;font-family:'Orbitron',monospace;font-size:9px;
+  letter-spacing:1.5px;color:var(--dim);pointer-events:none;
+  text-shadow:0 0 8px rgba(0,255,160,.3);
+}
+.mc.tl{top:11px;left:11px;}
+.mc.tr{top:11px;right:11px;text-align:right;}
+.mc.bl{bottom:11px;left:11px;}
+.mc.br{bottom:11px;right:11px;text-align:right;}
+#map-click-hint{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  font-family:'Orbitron',monospace;font-size:10px;letter-spacing:2px;
+  color:rgba(0,255,160,.25);pointer-events:none;text-align:center;
+  transition:opacity .5s;
+}
+#radarWrap{position:absolute;right:14px;bottom:38px;pointer-events:none;}
+
+/* ─── RIGHT PANEL ────────────────────── */
+#right{grid-area:right;overflow-y:auto;}
+#right::-webkit-scrollbar{width:3px;}
+#right::-webkit-scrollbar-thumb{background:rgba(0,255,160,.25);}
+.node-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;}
+.ntab{
+  font-size:8px;letter-spacing:.5px;padding:3px 8px;
+  border:1px solid rgba(0,255,160,.22);background:transparent;
+  color:rgba(0,255,160,.6);cursor:pointer;border-radius:1px;
+  font-family:inherit;transition:all .18s;
+}
+.ntab:hover,.ntab.sel{
+  background:rgba(0,255,160,.1);color:var(--g);
+  border-color:rgba(0,255,160,.65);
+}
+.trow{
+  display:flex;justify-content:space-between;align-items:baseline;
+  padding:5px 0;border-bottom:1px solid rgba(0,255,160,.07);
+}
+.trow:last-child{border-bottom:none;}
+.tn{font-size:9px;color:var(--dim);letter-spacing:.3px;}
+.tv{font-family:'Orbitron',monospace;font-size:13px;color:var(--g);}
+.tv.hot{color:var(--r);text-shadow:0 0 8px var(--r);}
+.tv.warm{color:var(--a);text-shadow:0 0 8px var(--a);}
+.tu{font-size:8px;color:rgba(0,255,160,.5);margin-left:2px;}
+.spark-wrap{margin-top:8px;}
+.spark-lbl{
+  font-size:8px;color:var(--dim);letter-spacing:1px;margin-bottom:3px;
+  display:flex;justify-content:space-between;
+}
+.spark-lbl b{color:var(--bright);font-weight:normal;}
+canvas.spark{width:100%;height:28px;display:block;}
+.sigbars{display:flex;align-items:flex-end;gap:3px;height:18px;margin-top:8px;}
+.sb{width:8px;border-radius:1px;background:rgba(0,255,160,.1);transition:background .4s;}
+.sb.on{background:var(--g);box-shadow:0 0 6px var(--g);}
+.rssi-txt{font-size:9px;color:var(--dim);margin-top:5px;}
+
+/* ─── WAVEFORM STRIP ─────────────────── */
+#wave{
+  grid-area:wave;background:rgba(0,5,2,.99);
+  border-top:1px solid rgba(0,255,160,.22);
+  display:flex;align-items:center;padding:0 10px;gap:9px;overflow:hidden;
+}
+.wlbl{
+  font-family:'Orbitron',monospace;font-size:7px;letter-spacing:2px;color:var(--dim);
+  writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;
+}
+#waveCanvas{flex:1;height:100%;}
+.wsep{width:1px;height:80%;background:rgba(0,255,160,.22);flex-shrink:0;}
+#specCanvas{width:128px;height:100%;flex-shrink:0;}
+
+/* ─── LOG ────────────────────────────── */
+#log{
+  grid-area:log;background:rgba(0,3,1,.99);
+  border-top:1px solid rgba(0,255,160,.22);
+  padding:7px 14px;display:flex;flex-direction:column;
+}
+.log-hdr{
+  font-family:'Orbitron',monospace;font-size:7px;letter-spacing:3px;
+  color:var(--dim);margin-bottom:5px;
+  display:flex;justify-content:space-between;
+}
+.log-hdr b{color:var(--g);font-weight:normal;}
+.log-body{flex:1;overflow:hidden;display:flex;flex-direction:column-reverse;gap:1px;}
+.ll{
+  font-size:10px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  opacity:0;animation:lin .2s forwards;
+}
+@keyframes lin{to{opacity:1}}
+.ll .ts{color:rgba(0,255,160,.4);margin-right:7px;}
+.ll .tag{margin-right:7px;padding:1px 5px;border-radius:1px;font-size:8px;letter-spacing:.5px;}
+.tag.ok  {background:rgba(0,255,160,.13);color:var(--g);}
+.tag.tx  {background:rgba(255,204,0,.13); color:var(--a);}
+.tag.warn{background:rgba(255,68,102,.13);color:var(--r);}
+.tag.info{background:rgba(34,221,255,.13);color:var(--b);}
+.tag.hop {background:rgba(204,136,255,.13);color:var(--pu);}
+.ll .msg{color:var(--bright);}
+
+/* ─── MODAL ──────────────────────────── */
+#overlay{
+  position:fixed;inset:0;z-index:9500;
+  display:none;align-items:center;justify-content:center;
+  background:rgba(0,0,0,.78);backdrop-filter:blur(5px);
+}
+#overlay.open{display:flex;}
+#mbox{
+  background:rgba(1,12,7,.98);
+  border:1px solid rgba(0,255,160,.38);
+  width:480px;max-height:90vh;overflow-y:auto;
+  padding:22px;position:relative;
+  box-shadow:0 0 80px rgba(0,255,160,.1),0 4px 40px rgba(0,0,0,.8);
+}
+#mbox::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--g),transparent);
+}
+#mbox-close{
+  position:absolute;top:10px;right:14px;font-size:20px;cursor:pointer;
+  color:rgba(0,255,160,.5);background:none;border:none;font-family:inherit;
+  transition:color .18s;line-height:1;
+}
+#mbox-close:hover{color:var(--r);}
+#mbox-title{
+  font-family:'Orbitron',monospace;font-size:13px;letter-spacing:3px;
+  color:var(--g);margin-bottom:18px;
+  text-shadow:0 0 14px rgba(0,255,160,.4);
+}
+
+/* form */
+.mform{display:flex;flex-direction:column;gap:10px;}
+.mrow2{display:grid;grid-template-columns:1fr 1fr;gap:9px;}
+.mrow1{display:grid;grid-template-columns:1fr;gap:9px;}
+.mf{display:flex;flex-direction:column;gap:3px;}
+.mf label{
+  font-size:8px;color:rgba(0,255,160,.65);letter-spacing:1px;text-transform:uppercase;
+}
+.mf input,.mf select{
+  background:rgba(0,255,160,.04);border:1px solid rgba(0,255,160,.25);
+  color:var(--bright);font-family:'Share Tech Mono',monospace;font-size:11px;
+  padding:6px 8px;border-radius:1px;outline:none;transition:border-color .2s;
+}
+.mf input:focus,.mf select:focus{border-color:rgba(0,255,160,.7);}
+.mf select option{background:#010c06;color:var(--bright);}
+.mf input[type=range]{padding:4px 0;accent-color:var(--g);cursor:pointer;}
+
+.hop-preview-box{
+  font-size:9px;line-height:1.9;
+  padding:8px 11px;border-radius:2px;
+  border:1px solid rgba(204,136,255,.28);
+  background:rgba(204,136,255,.04);
+  color:var(--dim);
+}
+.hop-preview-box strong{color:var(--bright);}
+
+.color-swatches{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px;}
+.swatch{
+  width:22px;height:22px;border-radius:50%;cursor:pointer;
+  border:2px solid transparent;transition:all .18s;flex-shrink:0;
+}
+.swatch.sel{border-color:#fff;box-shadow:0 0 10px currentColor;}
+.swatch:hover{transform:scale(1.18);}
+
+.mbtns{display:flex;gap:8px;margin-top:6px;}
+.mbtn{
+  flex:1;padding:9px 0;border:1px solid rgba(0,255,160,.3);
+  background:rgba(0,255,160,.05);color:var(--g);
+  font-family:inherit;font-size:10px;letter-spacing:1px;cursor:pointer;
+  border-radius:1px;transition:all .18s;
+}
+.mbtn:hover{background:rgba(0,255,160,.12);border-color:var(--g);}
+.mbtn.sec{color:var(--dim);border-color:rgba(0,255,160,.2);background:transparent;}
+.mbtn.sec:hover{background:rgba(0,255,160,.05);color:var(--txt);}
+.mbtn.dng{border-color:rgba(255,68,102,.3);color:var(--r);background:rgba(255,68,102,.05);}
+.mbtn.dng:hover{background:rgba(255,68,102,.12);border-color:var(--r);}
+.mbtn.send-btn{border-color:rgba(255,204,0,.35);color:var(--a);background:rgba(255,204,0,.05);}
+.mbtn.send-btn:hover{background:rgba(255,204,0,.12);border-color:var(--a);}
+
+/* detail grid */
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;}
+.dgitem{
+  background:rgba(0,255,160,.03);border:1px solid rgba(0,255,160,.18);
+  padding:9px 12px;border-radius:2px;
+}
+.dgl{font-size:8px;color:rgba(0,255,160,.6);letter-spacing:1px;margin-bottom:4px;}
+.dgv{font-family:'Orbitron',monospace;font-size:17px;color:var(--g);}
+.dgv.hot{color:var(--r);}.dgv.warm{color:var(--a);}
+.dgu{font-size:9px;color:rgba(0,255,160,.5);}
+
+.route-box{
+  padding:10px 12px;border-radius:2px;
+  border:1px solid rgba(204,136,255,.28);
+  background:rgba(204,136,255,.04);
+  font-size:9px;color:var(--dim);line-height:1.9;margin-bottom:12px;
+}
+.route-box strong{color:var(--pu);}
+.route-box .ok{color:var(--g);}
+.route-box .warn{color:var(--a);}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- HEADER -->
+<header id="hdr">
+  <div class="logo">LOR<em>A</em>MESH<sub>// GATEWAY v3.0</sub></div>
+  <div class="pills">
+    <div class="pill"><div class="led"></div>GATEWAY ONLINE</div>
+    <div class="pill"><div class="led amber"></div><b id="h-nodes">0</b>&thinsp;NODES</div>
+    <div class="pill">868.1&thinsp;<b>MHz</b></div>
+    <div class="pill">SF<b>10</b>&thinsp;BW<b>125kHz</b>&thinsp;CR<b>4/5</b></div>
+    <div class="pill">PKT&thinsp;<b id="h-pkt">0</b></div>
+  </div>
+  <div id="clock">--:--:--</div>
+</header>
+
+<!-- LEFT: NODE LIST -->
+<aside id="left" class="panel">
+  <div class="ptitle">Node Registry</div>
+  <button class="add-btn" onclick="openAdd()">＋ &thinsp;ADD NODE</button>
+  <div id="node-list"></div>
+</aside>
+
+<!-- MAP -->
+<main id="map" onclick="mapClick(event)">
+  <canvas id="mapCanvas"></canvas>
+  <div class="mc tl" id="mc-coord">53.0790°N &middot; 8.8010°E</div>
+  <div class="mc tr">EQUIRECT &middot; ZOOM &times;3.0 &middot; CLICK TO PLACE</div>
+  <div class="mc bl" id="mc-pkt">PKT RX: 0</div>
+  <div class="mc br" id="mc-rssi">RSSI AVG: &mdash; dBm</div>
+  <div id="map-click-hint" id="mhint">CLICK MAP TO PLACE NEW NODE</div>
+  <div id="radarWrap"><canvas id="radarCanvas" width="70" height="70"></canvas></div>
+</main>
+
+<!-- RIGHT: TELEMETRY -->
+<aside id="right" class="panel">
+  <div class="ptitle">Telemetry Inspector</div>
+  <div class="node-tabs" id="node-tabs"></div>
+  <div id="telem"></div>
+  <div class="spark-wrap">
+    <div class="spark-lbl"><span>TEMPERATURE</span><b id="sl-t">&mdash;</b></div>
+    <canvas class="spark" id="sk-t" height="28"></canvas>
+  </div>
+  <div class="spark-wrap">
+    <div class="spark-lbl"><span>HUMIDITY</span><b id="sl-h">&mdash;</b></div>
+    <canvas class="spark" id="sk-h" height="28"></canvas>
+  </div>
+  <div class="spark-wrap">
+    <div class="spark-lbl"><span>RSSI TREND</span><b id="sl-r">&mdash;</b></div>
+    <canvas class="spark" id="sk-r" height="28"></canvas>
+  </div>
+  <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(0,255,160,.1);">
+    <div style="font-size:8px;color:var(--dim);letter-spacing:1px;margin-bottom:5px;">SIGNAL QUALITY</div>
+    <div class="sigbars" id="sigbars">
+      <div class="sb" style="height:4px"></div>
+      <div class="sb" style="height:7px"></div>
+      <div class="sb" style="height:10px"></div>
+      <div class="sb" style="height:14px"></div>
+      <div class="sb" style="height:18px"></div>
+    </div>
+    <div class="rssi-txt" id="rssi-txt">RSSI &mdash; &middot; SNR &mdash; &middot; ROUTE &mdash;</div>
+  </div>
+</aside>
+
+<!-- WAVEFORM -->
+<div id="wave">
+  <div class="wlbl">RF &middot; WAVEFORM</div>
+  <canvas id="waveCanvas"></canvas>
+  <div class="wsep"></div>
+  <div class="wlbl">SPECTRUM</div>
+  <canvas id="specCanvas"></canvas>
+</div>
+
+<!-- LOG -->
+<footer id="log">
+  <div class="log-hdr">
+    <span>// PACKET STREAM</span>
+    <b id="log-cnt">0 events</b>
+  </div>
+  <div class="log-body" id="log-body"></div>
+</footer>
+</div>
+
+<!-- MODAL OVERLAY -->
+<div id="overlay" onclick="overlayClick(event)">
+  <div id="mbox">
+    <button id="mbox-close" onclick="closeModal()">&times;</button>
+    <div id="mbox-title">MODAL</div>
+    <div id="mbox-body"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════════ */
+const GW = {lat:53.079, lon:8.801};
+const SCALE = 3100;                       // canvas px per degree
+const LAT_KM = 111.0;
+const LON_KM = 111.0 * Math.cos(GW.lat * Math.PI / 180);
+const MAX_DIRECT_KM = 2.0;               // beyond this → must hop
+
+const PALETTE = [
+  '#00ffaa','#ffcc00','#22ddff','#ff6688',
+  '#cc88ff','#ff9955','#88ffcc','#ffe066',
+];
+let _ci = 0;
+const nextColor = () => PALETTE[_ci++ % PALETTE.length];
+
+/* ═══════════════════════════════════════════════
+   NODE MODEL
+═══════════════════════════════════════════════ */
+let NODES = [
+  mkNode('NODE-ALPHA','!bb832338', 53.0950, 8.7800, 3, 84, 24.53,55.21,1013.2,-45, 7.5,'#00ffaa'),
+  mkNode('NODE-BETA', '!a1c29f04', 53.0620, 8.8520, 2, 42, 26.13,61.82,1012.5,-72, 4.2,'#ffcc00'),
+  mkNode('NODE-GAMMA','!3e8b1d77', 53.0720, 8.7480, 1, 18, 21.30,48.54,1014.1,-88, 1.1,'#22ddff'),
+];
+let selIdx = 0;
+
+function mkNode(name,id,lat,lon,hopLimit,battery,temp,hum,pressure,rssi,snr,color){
+  const n={
+    name,id,lat,lon,hopLimit,battery,
+    voltage: 3.0+(battery/100)*1.2,
+    temp,hum,pressure,rssi,snr,color,
+    pktCount:0,uptime:0,active:true,tx:false,
+    tempH:[],humH:[],rssiH:[],
+  };
+  for(let i=0;i<24;i++){
+    n.tempH.push(n.temp+(Math.random()-.5)*2);
+    n.humH.push(n.hum +(Math.random()-.5)*3);
+    n.rssiH.push(n.rssi+(Math.random()-.5)*6);
+  }
+  return n;
+}
+
+function distKm(n){
+  const dl=n.lat-GW.lat, dlo=n.lon-GW.lon;
+  return Math.sqrt((dl*LAT_KM)**2+(dlo*LON_KM)**2);
+}
+function effHops(n){
+  return distKm(n) > MAX_DIRECT_KM ? Math.max(1, n.hopLimit) : 0;
+}
+function fmtUp(s){
+  return `${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+}
+
+/* ═══════════════════════════════════════════════
+   CLOCK + UPTIME
+═══════════════════════════════════════════════ */
+setInterval(()=>{
+  document.getElementById('clock').textContent = new Date().toTimeString().slice(0,8);
+  NODES.forEach(n=>{ if(n.active) n.uptime++; });
+  renderNodes();
+}, 1000);
+
+/* ═══════════════════════════════════════════════
+   RENDER NODE CARDS
+═══════════════════════════════════════════════ */
+function renderNodes(){
+  const list = document.getElementById('node-list');
+  list.innerHTML = '';
+
+  NODES.forEach((n,i)=>{
+    const d   = distKm(n);
+    const h   = effHops(n);
+    const bc  = n.battery < 25 ? 'low' : n.battery < 50 ? 'mid' : 'hi';
+    const cc  = n.tx ? 'is-tx' : n.active ? 'is-active' : '';
+    const rc  = n.rssi > -60 ? 'var(--g)' : n.rssi > -80 ? 'var(--a)' : 'var(--r)';
+
+    // hop chain visual
+    let chain = '';
+    if(h === 0){
+      chain = `<div class="hop-chain"><span class="hc-node">${n.name}</span>
+               <div class="hc-line"></div>
+               <span class="hc-gw">⬤ DIRECT → GW</span></div>`;
+    } else {
+      chain = `<div class="hop-chain"><span class="hc-node">${n.name}</span>`;
+      for(let r=0;r<h;r++)
+        chain += `<div class="hc-line"></div><div class="hc-relay">${r+1}</div>`;
+      chain += `<div class="hc-line"></div><span class="hc-gw">GW</span></div>`;
+    }
+
+    list.innerHTML += `
+    <div class="ncard ${cc}" id="nc-${i}">
+      <div class="nc-top">
+        <div>
+          <div class="nc-name" style="color:${n.color};text-shadow:0 0 10px ${n.color}55">${n.name}</div>
+          <div class="nc-hex">${n.id}</div>
+        </div>
+        <div class="nc-right">
+          <div class="nc-rssi" style="color:${rc}">${n.rssi} dBm</div>
+          <div class="nc-dist">${d.toFixed(2)} km</div>
+        </div>
+      </div>
+      <div class="nc-metrics">
+        <div class="nc-m"><span class="lbl">TEMP</span><span class="val">${n.temp.toFixed(1)}°C</span></div>
+        <div class="nc-m"><span class="lbl">HUM</span><span class="val">${n.hum.toFixed(1)}%</span></div>
+        <div class="nc-m"><span class="lbl">PRESS</span><span class="val">${n.pressure.toFixed(0)} hPa</span></div>
+        <div class="nc-m"><span class="lbl">BATT</span>
+          <span class="val" style="color:${n.battery<25?'var(--r)':n.battery<50?'var(--a)':'var(--bright)'}">${n.battery}%</span>
+        </div>
+        <div class="nc-battrow">
+          <div class="battbg"><div class="battfill ${bc}" style="width:${n.battery}%"></div></div>
+        </div>
+      </div>
+      ${chain}
+      <div class="nc-uptime">↑ ${fmtUp(n.uptime)} &nbsp;·&nbsp; ${n.pktCount} pkts</div>
+      <div class="nc-btns">
+        <button class="ncbtn btn-send" onclick="manualSend(${i})">▶ SEND</button>
+        <button class="ncbtn" onclick="openEdit(${i})">✎ EDIT</button>
+        <button class="ncbtn" onclick="openDetail(${i})">⊙ INFO</button>
+        <button class="ncbtn btn-del" onclick="deleteNode(${i})">✕ DEL</button>
+      </div>
+    </div>`;
+  });
+
+  document.getElementById('h-nodes').textContent = NODES.filter(n=>n.active).length;
+
+  // tabs in right panel
+  const tabs = document.getElementById('node-tabs');
+  tabs.innerHTML = '';
+  NODES.forEach((n,i)=>{
+    const b = document.createElement('button');
+    b.className = 'ntab' + (i===selIdx?' sel':'');
+    b.textContent = n.name.replace('NODE-','');
+    b.style.borderColor = n.color+'66';
+    if(i===selIdx) b.style.color = n.color;
+    b.onclick = ()=>{ selIdx=i; renderNodes(); renderTelem(n); };
+    tabs.appendChild(b);
+  });
+
+  // hint visibility
+  const hint = document.getElementById('map-click-hint');
+  if(hint) hint.style.opacity = NODES.length ? '0' : '1';
+}
+
+/* ═══════════════════════════════════════════════
+   RENDER TELEMETRY PANEL
+═══════════════════════════════════════════════ */
+function renderTelem(n){
+  if(!n) return;
+  selIdx = NODES.indexOf(n);
+  const h = effHops(n), d = distKm(n);
+  const tc = n.temp>30?'hot':n.temp>26?'warm':'';
+  document.getElementById('telem').innerHTML = `
+    <div class="trow"><span class="tn">TEMPERATURE</span>
+      <span class="tv ${tc}">${n.temp.toFixed(2)}<span class="tu">°C</span></span></div>
+    <div class="trow"><span class="tn">REL. HUMIDITY</span>
+      <span class="tv">${n.hum.toFixed(2)}<span class="tu">%rH</span></span></div>
+    <div class="trow"><span class="tn">PRESSURE</span>
+      <span class="tv">${n.pressure.toFixed(1)}<span class="tu">hPa</span></span></div>
+    <div class="trow"><span class="tn">BATTERY</span>
+      <span class="tv ${n.battery<25?'hot':n.battery<50?'warm':''}">${n.battery}<span class="tu">%</span></span></div>
+    <div class="trow"><span class="tn">VOLTAGE</span>
+      <span class="tv">${n.voltage.toFixed(3)}<span class="tu">V</span></span></div>
+    <div class="trow"><span class="tn">DIST TO GW</span>
+      <span class="tv" style="color:${d>MAX_DIRECT_KM?'var(--a)':'var(--g)'}">${d.toFixed(2)}<span class="tu">km</span></span></div>
+    <div class="trow"><span class="tn">ROUTING</span>
+      <span class="tv" style="color:${h===0?'var(--g)':'var(--pu)'}">
+        ${h===0?'DIRECT':h+'&thinsp;HOP'+(h>1?'S':'')}<span class="tu">${h>0?'→GW':''}</span></span></div>`;
+
+  const rn = Math.min(1,Math.max(0,(n.rssi+110)/80));
+  document.querySelectorAll('.sb').forEach((b,i)=>b.classList.toggle('on',i<Math.round(rn*5)));
+  document.getElementById('rssi-txt').textContent =
+    `RSSI ${n.rssi} dBm · SNR ${n.snr.toFixed(1)} dB · ${h===0?'DIRECT':h+' hop(s)'}`;
+  document.getElementById('sl-t').textContent = n.temp.toFixed(1)+'°C';
+  document.getElementById('sl-h').textContent = n.hum.toFixed(1)+'%';
+  document.getElementById('sl-r').textContent = n.rssi+' dBm';
+
+  drawSpark('sk-t', n.tempH, n.color, true);
+  drawSpark('sk-h', n.humH,  n.color, false);
+  drawSpark('sk-r', n.rssiH, '#ff4466', false);
+}
+
+function drawSpark(id, data, color, fill){
+  const c = document.getElementById(id); if(!c) return;
+  const w = c.offsetWidth||230, h = c.offsetHeight||28;
+  c.width=w; c.height=h;
+  if(!data.length) return;
+  const mn=Math.min(...data), mx=Math.max(...data), rng=mx-mn||1;
+  const cx = c.getContext('2d');
+  cx.clearRect(0,0,w,h);
+  const px=(v)=>h - ((v-mn)/rng)*(h-4)-2;
+  if(fill){
+    cx.beginPath();
+    data.forEach((v,i)=>{ const x=(i/(data.length-1))*w; i?cx.lineTo(x,px(v)):cx.moveTo(x,px(v)); });
+    cx.lineTo(w,h); cx.lineTo(0,h); cx.closePath();
+    const gr=cx.createLinearGradient(0,0,0,h);
+    gr.addColorStop(0,color+'44'); gr.addColorStop(1,color+'00');
+    cx.fillStyle=gr; cx.fill();
+  }
+  cx.beginPath();
+  data.forEach((v,i)=>{ const x=(i/(data.length-1))*w; i?cx.lineTo(x,px(v)):cx.moveTo(x,px(v)); });
+  cx.strokeStyle=color; cx.lineWidth=1.8;
+  cx.shadowColor=color; cx.shadowBlur=6; cx.stroke();
+  const ly=px(data[data.length-1]);
+  cx.beginPath(); cx.arc(w-1,ly,2.8,0,Math.PI*2);
+  cx.fillStyle=color; cx.shadowBlur=9; cx.fill();
+}
+
+/* ═══════════════════════════════════════════════
+   MAP CANVAS
+═══════════════════════════════════════════════ */
+const mc  = document.getElementById('mapCanvas');
+const mctx= mc.getContext('2d');
+let pingRings=[], beams=[], radarBlips=[];
+let pulseT=0, radarAngle=0;
+
+function geo2c(lat,lon){
+  return {
+    x: mc.width/2  + (lon-GW.lon)*SCALE*Math.cos(GW.lat*Math.PI/180),
+    y: mc.height/2 - (lat-GW.lat)*SCALE
+  };
+}
+function c2geo(x,y){
+  return {
+    lat: GW.lat - (y - mc.height/2)/SCALE,
+    lon: GW.lon + (x - mc.width/2)/(SCALE*Math.cos(GW.lat*Math.PI/180))
+  };
+}
+
+function resizeMC(){ mc.width=mc.offsetWidth; mc.height=mc.offsetHeight; }
+resizeMC(); window.addEventListener('resize', resizeMC);
+
+function drawMap(){
+  const cw=mc.width, ch=mc.height;
+  mctx.clearRect(0,0,cw,ch);
+
+  // grid
+  mctx.save(); mctx.strokeStyle='rgba(0,255,160,0.06)'; mctx.lineWidth=1;
+  for(let x=0;x<cw;x+=44){mctx.beginPath();mctx.moveTo(x,0);mctx.lineTo(x,ch);mctx.stroke();}
+  for(let y=0;y<ch;y+=44){mctx.beginPath();mctx.moveTo(0,y);mctx.lineTo(cw,y);mctx.stroke();}
+  mctx.restore();
+
+  drawHexGrid();
+
+  const gp = geo2c(GW.lat, GW.lon);
+
+  // range rings — first ring = MAX_DIRECT_KM in canvas px
+  const ringPx = MAX_DIRECT_KM / LAT_KM * SCALE;
+  [1,2,3.5,5.5].forEach((mult,i)=>{
+    mctx.save();
+    mctx.beginPath(); mctx.arc(gp.x,gp.y, ringPx*mult, 0, Math.PI*2);
+    mctx.strokeStyle=`rgba(0,255,160,${0.1-i*0.02})`;
+    mctx.setLineDash([4,10]); mctx.lineWidth=1; mctx.stroke(); mctx.setLineDash([]);
+    if(i===0){
+      mctx.font='8px "Share Tech Mono"';
+      mctx.fillStyle='rgba(0,255,160,.45)';
+      mctx.fillText('DIRECT RANGE',gp.x+ringPx+4,gp.y-4);
+    }
+    mctx.restore();
+  });
+
+  // connections: node → gateway
+  NODES.forEach(n=>{
+    const np = geo2c(n.lat,n.lon);
+    const col = n.color;
+    const h = effHops(n);
+    const isDirect = h===0;
+
+    // line node→gw
+    mctx.save();
+    mctx.beginPath(); mctx.moveTo(np.x,np.y); mctx.lineTo(gp.x,gp.y);
+    mctx.strokeStyle = col+(isDirect?'50':'28');
+    mctx.lineWidth = isDirect ? 1.5 : 1;
+    mctx.setLineDash(isDirect?[3,6]:[5,9]);
+    mctx.stroke(); mctx.setLineDash([]);
+    mctx.restore();
+
+    // relay dots along route
+    if(h>0){
+      for(let r=1;r<=h;r++){
+        const t = r/(h+1);
+        const rx = np.x+(gp.x-np.x)*t, ry = np.y+(gp.y-np.y)*t;
+        mctx.save();
+        // halo
+        const hg=mctx.createRadialGradient(rx,ry,0,rx,ry,8);
+        hg.addColorStop(0,'rgba(204,136,255,0.15)'); hg.addColorStop(1,'rgba(204,136,255,0)');
+        mctx.beginPath(); mctx.arc(rx,ry,8,0,Math.PI*2); mctx.fillStyle=hg; mctx.fill();
+        // dot
+        mctx.beginPath(); mctx.arc(rx,ry,4,0,Math.PI*2);
+        mctx.fillStyle='rgba(204,136,255,0.2)';
+        mctx.strokeStyle='rgba(204,136,255,0.85)'; mctx.lineWidth=1;
+        mctx.fill(); mctx.stroke();
+        mctx.font='bold 7px "Share Tech Mono"'; mctx.fillStyle='rgba(204,136,255,.85)';
+        mctx.shadowColor='rgba(204,136,255,.6)'; mctx.shadowBlur=4;
+        mctx.fillText('R'+r, rx+6, ry+3);
+        mctx.restore();
+      }
+    }
+
+    // active beams travelling node→gateway
+    beams.filter(b=>b.node===n&&b.active).forEach(b=>{
+      const bx = np.x+(gp.x-np.x)*b.t;
+      const by = np.y+(gp.y-np.y)*b.t;
+      const t0 = Math.max(0, b.t-.1);
+      const tx0= np.x+(gp.x-np.x)*t0, ty0=np.y+(gp.y-np.y)*t0;
+      mctx.save();
+      const tg=mctx.createLinearGradient(tx0,ty0,bx,by);
+      tg.addColorStop(0,col+'00'); tg.addColorStop(1,col+'ee');
+      mctx.beginPath(); mctx.moveTo(tx0,ty0); mctx.lineTo(bx,by);
+      mctx.strokeStyle=tg; mctx.lineWidth=2.8; mctx.stroke();
+      const rg=mctx.createRadialGradient(bx,by,0,bx,by,11);
+      rg.addColorStop(0,col+'ff'); rg.addColorStop(1,col+'00');
+      mctx.beginPath(); mctx.arc(bx,by,11,0,Math.PI*2);
+      mctx.fillStyle=rg; mctx.fill();
+      mctx.restore();
+    });
+  });
+
+  // ping rings
+  pingRings = pingRings.filter(r=>r.alpha>0.01);
+  pingRings.forEach(r=>{
+    mctx.save();
+    mctx.beginPath(); mctx.arc(r.x,r.y,r.r,0,Math.PI*2);
+    mctx.strokeStyle = r.color + Math.round(r.alpha*255).toString(16).padStart(2,'0');
+    mctx.lineWidth=r.lw||1.5;
+    mctx.shadowColor=r.color; mctx.shadowBlur=8;
+    mctx.stroke(); mctx.restore();
+    r.r += r.spd||2; r.alpha *= .94;
+  });
+
+  // gateway
+  drawMarker(gp.x,gp.y,'#00ffaa','GATEWAY',true,pulseT,null,true);
+  NODES.forEach(n=>{ const p=geo2c(n.lat,n.lon); drawMarker(p.x,p.y,n.color,n.name,n.active,n.tx?pulseT:0,n.battery,false); });
+
+  pulseT += .025;
+  requestAnimationFrame(drawMap);
+}
+
+function drawHexGrid(){
+  const s=34, hh=s*Math.sqrt(3);
+  mctx.save(); mctx.strokeStyle='rgba(0,255,160,0.03)'; mctx.lineWidth=.5;
+  for(let row=-1;row<mc.height/hh+1;row++)
+    for(let col=-1;col<mc.width/(s*1.5)+1;col++){
+      const cx=col*s*3+(row%2?s*1.5:0), cy=row*hh;
+      mctx.beginPath();
+      for(let i=0;i<6;i++){const a=Math.PI/3*i-Math.PI/6; mctx.lineTo(cx+s*Math.cos(a),cy+s*Math.sin(a));}
+      mctx.closePath(); mctx.stroke();
+    }
+  mctx.restore();
+}
+
+function drawMarker(x,y,color,label,active,pt,batt,isGW){
+  mctx.save();
+  if(active){
+    [20,32,46].forEach((r,i)=>{
+      const pr = r+Math.sin(pt+i*.8)*4;
+      mctx.beginPath(); mctx.arc(x,y,pr,0,Math.PI*2);
+      mctx.strokeStyle=color+(i===0?'55':i===1?'33':'18');
+      mctx.lineWidth=1; mctx.stroke();
+    });
+  }
+  if(isGW){
+    mctx.beginPath();
+    mctx.moveTo(x,y-11); mctx.lineTo(x+11,y); mctx.lineTo(x,y+11); mctx.lineTo(x-11,y);
+    mctx.closePath();
+    const gg=mctx.createRadialGradient(x,y,0,x,y,11);
+    gg.addColorStop(0,color+'ff'); gg.addColorStop(1,color+'44');
+    mctx.fillStyle=gg; mctx.shadowColor=color; mctx.shadowBlur=22; mctx.fill();
+  } else {
+    const g=mctx.createRadialGradient(x,y,0,x,y,8);
+    g.addColorStop(0,color+'ff'); g.addColorStop(1,color+'44');
+    mctx.beginPath(); mctx.arc(x,y,8,0,Math.PI*2);
+    mctx.fillStyle=g; mctx.shadowColor=color; mctx.shadowBlur=18; mctx.fill();
+  }
+  mctx.beginPath(); mctx.arc(x,y,3,0,Math.PI*2);
+  mctx.fillStyle='#fff'; mctx.shadowBlur=7; mctx.fill();
+  mctx.shadowBlur=0;
+  mctx.font='bold 9px "Share Tech Mono"'; mctx.fillStyle=color;
+  mctx.shadowColor=color; mctx.shadowBlur=5;
+  mctx.fillText(label, x+14, y-4);
+  if(batt!=null){
+    mctx.font='8px "Share Tech Mono"';
+    mctx.fillStyle=batt<25?'#ff4466':batt<50?'#ffcc00':color+'aa';
+    mctx.shadowBlur=3; mctx.fillText(batt+'%', x+14, y+8);
+  }
+  mctx.restore();
+}
+drawMap();
+
+/* ═══════════════════════════════════════════════
+   RADAR
+═══════════════════════════════════════════════ */
+const rc  = document.getElementById('radarCanvas');
+const rctx= rc.getContext('2d');
+function drawRadar(){
+  rctx.clearRect(0,0,70,70);
+  const cx=35,cy=35,r=30;
+  rctx.beginPath(); rctx.arc(cx,cy,r,0,Math.PI*2);
+  rctx.fillStyle='rgba(0,22,11,0.93)'; rctx.fill();
+  rctx.strokeStyle='rgba(0,255,160,0.28)'; rctx.lineWidth=1; rctx.stroke();
+  [.35,.65,1].forEach(f=>{
+    rctx.beginPath(); rctx.arc(cx,cy,r*f,0,Math.PI*2);
+    rctx.strokeStyle='rgba(0,255,160,0.14)'; rctx.lineWidth=.5; rctx.stroke();
+  });
+  rctx.save(); rctx.strokeStyle='rgba(0,255,160,0.15)'; rctx.lineWidth=.5;
+  rctx.beginPath(); rctx.moveTo(cx-r,cy); rctx.lineTo(cx+r,cy); rctx.stroke();
+  rctx.beginPath(); rctx.moveTo(cx,cy-r); rctx.lineTo(cx,cy+r); rctx.stroke();
+  rctx.restore();
+  rctx.save(); rctx.translate(cx,cy); rctx.rotate(radarAngle);
+  const sg=rctx.createLinearGradient(0,-r,r*.8,0);
+  sg.addColorStop(0,'rgba(0,255,160,0)');
+  sg.addColorStop(.6,'rgba(0,255,160,0.12)');
+  sg.addColorStop(1,'rgba(0,255,160,0.52)');
+  rctx.beginPath(); rctx.moveTo(0,0); rctx.arc(0,0,r,-Math.PI/2,-Math.PI/2+Math.PI*.65);
+  rctx.closePath(); rctx.fillStyle=sg; rctx.fill(); rctx.restore();
+  radarAngle += .035;
+  radarBlips = radarBlips.filter(b=>b.a>0.04);
+  radarBlips.forEach(b=>{
+    rctx.beginPath(); rctx.arc(b.x,b.y,2.5,0,Math.PI*2);
+    rctx.fillStyle=b.color+Math.round(b.a*255).toString(16).padStart(2,'0');
+    rctx.shadowColor=b.color; rctx.shadowBlur=5; rctx.fill();
+    b.a*=.96;
+  });
+  requestAnimationFrame(drawRadar);
+}
+drawRadar();
+
+/* ═══════════════════════════════════════════════
+   WAVEFORM
+═══════════════════════════════════════════════ */
+const wc   = document.getElementById('waveCanvas');
+const wctx2= wc.getContext('2d');
+let waveData = new Array(400).fill(0), waveColor='#00ffaa';
+
+function resizeWC(){ wc.width=wc.offsetWidth; wc.height=wc.offsetHeight; }
+resizeWC(); window.addEventListener('resize',resizeWC);
+
+function drawWave(){
+  const w=wc.width, h=wc.offsetHeight; wc.height=h;
+  wctx2.clearRect(0,0,w,h);
+  wctx2.save(); wctx2.strokeStyle='rgba(0,255,160,0.07)'; wctx2.lineWidth=.5;
+  for(let y=0;y<h;y+=10){ wctx2.beginPath(); wctx2.moveTo(0,y); wctx2.lineTo(w,y); wctx2.stroke(); }
+  wctx2.restore();
+  wctx2.save(); wctx2.strokeStyle='rgba(0,255,160,0.22)'; wctx2.lineWidth=.5;
+  wctx2.setLineDash([3,7]); wctx2.beginPath(); wctx2.moveTo(0,h/2); wctx2.lineTo(w,h/2); wctx2.stroke();
+  wctx2.setLineDash([]); wctx2.restore();
+  wctx2.save(); wctx2.beginPath();
+  waveData.forEach((v,i)=>{
+    const x=(i/(waveData.length-1))*w, y=h/2-v*(h*.42);
+    i?wctx2.lineTo(x,y):wctx2.moveTo(x,y);
+  });
+  wctx2.strokeStyle=waveColor; wctx2.lineWidth=1.8;
+  wctx2.shadowColor=waveColor; wctx2.shadowBlur=7; wctx2.stroke(); wctx2.restore();
+  requestAnimationFrame(drawWave);
+}
+drawWave();
+setInterval(()=>{
+  for(let i=0;i<waveData.length;i++) waveData[i]*=.93;
+  waveData.push((Math.random()-.5)*.05);
+  if(waveData.length>400) waveData.shift();
+},28);
+function injectWave(color,amp){
+  waveColor=color;
+  for(let i=0;i<72;i++) waveData.push(Math.sin(i*.48)*amp*Math.exp(-i*.045));
+  if(waveData.length>600) waveData.splice(0,waveData.length-400);
+}
+
+/* ═══════════════════════════════════════════════
+   SPECTRUM
+═══════════════════════════════════════════════ */
+const sc   = document.getElementById('specCanvas');
+const sctx = sc.getContext('2d');
+let specBins = new Array(28).fill(0);
+
+function resizeSC(){ sc.width=sc.offsetWidth; sc.height=sc.offsetHeight; }
+resizeSC(); window.addEventListener('resize',resizeSC);
+
+function drawSpec(){
+  const w=sc.width, h=sc.offsetHeight; sc.height=h;
+  sctx.clearRect(0,0,w,h);
+  sctx.font='6px "Share Tech Mono"';
+  sctx.fillStyle='rgba(0,255,160,.35)';
+  sctx.fillText('867',2,h-2); sctx.fillText('869',w-22,h-2);
+  const bw=w/specBins.length;
+  specBins.forEach((v,i)=>{
+    const bh=v*h*.88;
+    const col=v>.7?'#ff4466':v>.4?'#ffcc00':'#00ffaa';
+    sctx.save();
+    const sg=sctx.createLinearGradient(0,h-bh,0,h);
+    sg.addColorStop(0,col+'ff'); sg.addColorStop(1,col+'55');
+    sctx.fillStyle=sg; sctx.shadowColor=col; sctx.shadowBlur=5;
+    sctx.fillRect(i*bw+1,h-bh,bw-2,bh); sctx.restore();
+    specBins[i]*=.87;
+  });
+  requestAnimationFrame(drawSpec);
+}
+drawSpec();
+setInterval(()=>{ for(let i=0;i<specBins.length;i++) specBins[i]=Math.max(specBins[i],Math.random()*.05); },80);
+function injectSpec(cb,amp){
+  for(let i=0;i<specBins.length;i++)
+    specBins[i]=Math.max(specBins[i],(amp*Math.exp(-((i-cb)**2)*.18))*(0.6+Math.random()*.4));
+}
+
+/* ═══════════════════════════════════════════════
+   LOG
+═══════════════════════════════════════════════ */
+let logCount=0;
+const LOG_FNS=[
+  n=>({tag:'ok', msg:`PKT RX · ${n.id} · T=${n.temp.toFixed(1)}°C H=${n.hum.toFixed(0)}% P=${n.pressure.toFixed(0)}hPa · ${n.rssi}dBm`}),
+  n=>({tag:'tx', msg:`POST /api/telemetry · ${n.id} · pkt=0x${Math.floor(Math.random()*0xFFFFFF).toString(16).toUpperCase().padStart(6,'0')}`}),
+  n=>({tag:'ok', msg:`HTTP 200 ← /api/telemetry · ${n.id} · ${(Math.random()*12+3).toFixed(0)}ms`}),
+  n=>({tag:'hop',msg:`MESH ROUTE · ${n.id} → ${effHops(n)} relay(s) → GATEWAY · limit=${n.hopLimit}`}),
+  n=>({tag:'info',msg:`METRICS · batt=${n.battery}% ${n.voltage.toFixed(3)}V · dist=${distKm(n).toFixed(2)}km · hops=${effHops(n)}`}),
+  n=>({tag:'info',msg:`ENV · temp=${n.temp.toFixed(2)}°C · hum=${n.hum.toFixed(1)}% · dew=${(n.temp-(100-n.hum)/5).toFixed(1)}°C`}),
+];
+function addLog(tag,msg){
+  logCount++;
+  const e = document.getElementById('log-body');
+  const d = document.createElement('div'); d.className='ll';
+  d.innerHTML=`<span class="ts">${new Date().toTimeString().slice(0,8)}</span><span class="tag ${tag}">${tag.toUpperCase().padEnd(4)}</span><span class="msg">${msg}</span>`;
+  e.prepend(d);
+  while(e.children.length>7) e.removeChild(e.lastChild);
+  document.getElementById('log-cnt').textContent=logCount+' events';
+}
+
+/* ═══════════════════════════════════════════════
+   TRANSMISSION ENGINE
+═══════════════════════════════════════════════ */
+let pktTotal=0;
+function simulateTX(node){
+  node.temp    = clamp(node.temp    +(Math.random()-.5)*.5,  12,45);
+  node.hum     = clamp(node.hum     +(Math.random()-.5)*1.5, 10,99);
+  node.pressure= clamp(node.pressure+(Math.random()-.5)*.4,  995,1030);
+  node.rssi    = clamp(node.rssi    +(Math.random()-.5)*3,  -115,-25);
+  node.snr     = clamp(node.snr     +(Math.random()-.5)*.6,  -12,16);
+  if(Math.random()<.05) node.battery=Math.max(0,node.battery-1);
+  node.voltage = 3.0+(node.battery/100)*1.2;
+  node.tempH.push(node.temp); node.humH.push(node.hum); node.rssiH.push(node.rssi);
+  if(node.tempH.length>24)node.tempH.shift();
+  if(node.humH.length>24) node.humH.shift();
+  if(node.rssiH.length>24)node.rssiH.shift();
+  node.pktCount++; pktTotal++;
+
+  // animate beam NODE → GATEWAY
+  node.tx=true;
+  const beam={node,t:0,active:true};
+  beams.push(beam);
+  const iv=setInterval(()=>{
+    beam.t+=.022;
+    if(beam.t>=1){
+      beam.active=false; clearInterval(iv); node.tx=false;
+      const gp=geo2c(GW.lat,GW.lon);
+      [8,20,4].forEach((r,i)=>{
+        pingRings.push({x:gp.x,y:gp.y,r,alpha:.9-.2*i,color:node.color,lw:1.5-i*.3,spd:1.6+i*.5});
+      });
+      const ni=NODES.indexOf(node);
+      const angles=[2.1,.7,3.9,5.3,1.2,4.6];
+      const dists=[17,23,15,21,13,25];
+      radarBlips.push({
+        x:35+Math.cos(angles[ni%angles.length])*dists[ni%dists.length],
+        y:35+Math.sin(angles[ni%angles.length])*dists[ni%dists.length],
+        a:.95, color:node.color
+      });
+    }
+  },28);
+
+  // ping at node origin
+  const np=geo2c(node.lat,node.lon);
+  pingRings.push({x:np.x,y:np.y,r:6, alpha:.95,color:node.color,lw:2,  spd:1.8});
+  pingRings.push({x:np.x,y:np.y,r:18,alpha:.4, color:node.color,lw:1,  spd:2.3});
+
+  // waveform + spectrum injection
+  const amp=Math.min(1,Math.max(.2,(node.rssi+110)/80));
+  injectWave(node.color,amp);
+  const cb=Math.round((NODES.indexOf(node)/Math.max(NODES.length,1))*specBins.length*.6+4);
+  injectSpec(cb,.55+amp*.45);
+
+  // header + corner updates
+  document.getElementById('h-pkt').textContent=pktTotal;
+  document.getElementById('mc-pkt').textContent='PKT RX: '+pktTotal;
+  const avgRssi=(NODES.reduce((s,n)=>s+n.rssi,0)/Math.max(NODES.length,1)).toFixed(0);
+  document.getElementById('mc-rssi').textContent='RSSI AVG: '+avgRssi+' dBm';
+
+  renderNodes();
+  if(NODES.indexOf(node)===selIdx) renderTelem(node);
+
+  const fn=LOG_FNS[Math.floor(Math.random()*LOG_FNS.length)];
+  const {tag,msg}=fn(node); addLog(tag,msg);
+}
+
+function clamp(v,mn,mx){ return Math.max(mn,Math.min(mx,v)); }
+function manualSend(i){
+  if(i<0||i>=NODES.length)return;
+  addLog('tx',`MANUAL TX triggered · ${NODES[i].id}`);
+  simulateTX(NODES[i]);
+}
+
+/* ═══════════════════════════════════════════════
+   MAP CLICK — PLACE NEW NODE
+═══════════════════════════════════════════════ */
+function mapClick(e){
+  const rect=mc.getBoundingClientRect();
+  const px=e.clientX-rect.left, py=e.clientY-rect.top;
+  const {lat,lon}=c2geo(px*mc.width/rect.width, py*mc.height/rect.height);
+  openAdd(lat,lon);
+}
+
+/* ═══════════════════════════════════════════════
+   MODALS
+═══════════════════════════════════════════════ */
+let modalMode=null, editIdx=null;
+
+function closeModal(){
+  document.getElementById('overlay').classList.remove('open');
+  modalMode=null; editIdx=null;
+}
+function overlayClick(e){
+  if(e.target===document.getElementById('overlay')) closeModal();
+}
+
+// ── ADD ──
+function openAdd(lat,lon){
+  modalMode='add'; editIdx=null;
+  const defLat=lat!=null?lat:GW.lat+(Math.random()-.5)*.04;
+  const defLon=lon!=null?lon:GW.lon+(Math.random()-.5)*.06;
+  document.getElementById('mbox-title').textContent='ADD NODE';
+  document.getElementById('mbox-body').innerHTML=buildForm(null,defLat,defLon);
+  document.getElementById('overlay').classList.add('open');
+  wireForm();
+}
+
+// ── EDIT ──
+function openEdit(i){
+  modalMode='edit'; editIdx=i;
+  document.getElementById('mbox-title').textContent='EDIT · '+NODES[i].name;
+  document.getElementById('mbox-body').innerHTML=buildForm(NODES[i]);
+  document.getElementById('overlay').classList.add('open');
+  wireForm();
+}
+
+// ── DETAIL ──
+function openDetail(i){
+  const n=NODES[i];
+  const h=effHops(n), d=distKm(n);
+  document.getElementById('mbox-title').textContent=n.name+' · '+n.id;
+  document.getElementById('mbox-body').innerHTML=`
+    <div class="dgrid">
+      <div class="dgitem"><div class="dgl">TEMPERATURE</div>
+        <div class="dgv ${n.temp>30?'hot':n.temp>26?'warm':''}">${n.temp.toFixed(2)}<span class="dgu"> °C</span></div></div>
+      <div class="dgitem"><div class="dgl">HUMIDITY</div>
+        <div class="dgv">${n.hum.toFixed(2)}<span class="dgu"> %rH</span></div></div>
+      <div class="dgitem"><div class="dgl">PRESSURE</div>
+        <div class="dgv">${n.pressure.toFixed(1)}<span class="dgu"> hPa</span></div></div>
+      <div class="dgitem"><div class="dgl">BATTERY</div>
+        <div class="dgv ${n.battery<25?'hot':n.battery<50?'warm':''}">${n.battery}<span class="dgu"> %</span></div></div>
+      <div class="dgitem"><div class="dgl">RSSI</div>
+        <div class="dgv ${n.rssi<-80?'hot':n.rssi<-65?'warm':''}">${n.rssi}<span class="dgu"> dBm</span></div></div>
+      <div class="dgitem"><div class="dgl">SNR</div>
+        <div class="dgv">${n.snr.toFixed(1)}<span class="dgu"> dB</span></div></div>
+      <div class="dgitem"><div class="dgl">VOLTAGE</div>
+        <div class="dgv">${n.voltage.toFixed(3)}<span class="dgu"> V</span></div></div>
+      <div class="dgitem"><div class="dgl">PACKETS RX</div>
+        <div class="dgv">${n.pktCount}<span class="dgu"> pkts</span></div></div>
+    </div>
+    <div class="route-box">
+      <strong>ROUTING ANALYSIS</strong><br>
+      Position &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: <span class="ok">${n.lat.toFixed(5)}°N &nbsp;${n.lon.toFixed(5)}°E</span><br>
+      Distance to GW : <span class="${d>MAX_DIRECT_KM?'warn':'ok'}">${d.toFixed(3)} km</span><br>
+      Direct range &nbsp;: <span class="ok">&le; ${MAX_DIRECT_KM} km</span><br>
+      Hop limit &nbsp;&nbsp;&nbsp;: <strong>${n.hopLimit}</strong><br>
+      Effective hops : <span class="${h===0?'ok':'warn'}">${h===0?'0 — DIRECT LINK':h+' hop(s) required'}</span><br>
+      Uptime &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: <span class="ok">${fmtUp(n.uptime)}</span><br>
+      Dew point &nbsp;&nbsp;&nbsp;: <span class="ok">${(n.temp-(100-n.hum)/5).toFixed(1)}°C</span>
+    </div>
+    <div style="margin-bottom:10px;">
+      <div style="font-size:8px;color:var(--dim);letter-spacing:1px;margin-bottom:4px;">TEMPERATURE HISTORY</div>
+      <canvas id="dg-spark" height="48" style="width:100%;height:48px;display:block;"></canvas>
+    </div>
+    <div class="mbtns">
+      <button class="mbtn send-btn" onclick="closeModal();manualSend(${i})">▶ SEND DATA</button>
+      <button class="mbtn" onclick="closeModal();openEdit(${i})">✎ EDIT</button>
+      <button class="mbtn sec" onclick="closeModal()">CLOSE</button>
+    </div>`;
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(()=>drawSpark('dg-spark',n.tempH,n.color,true),40);
+}
+
+// ── DELETE ──
+function deleteNode(i){
+  const n=NODES[i];
+  // browser confirm() is blocked in iframes — use custom modal
+  document.getElementById('mbox-title').textContent='CONFIRM DELETE';
+  document.getElementById('mbox-body').innerHTML=`
+    <div style="font-size:11px;color:var(--txt);line-height:1.9;margin-bottom:18px;">
+      Remove node <span style="color:var(--r);font-family:'Orbitron',monospace;letter-spacing:2px">${n.name}</span><br>
+      <span style="color:var(--dim);font-size:9px;letter-spacing:1px;">${n.id}</span><br><br>
+      <span style="color:rgba(255,68,102,.65);font-size:9px;">This cannot be undone.</span>
+    </div>
+    <div class="mbtns">
+      <button class="mbtn dng" onclick="confirmDelete(${i})">&#10005;&thinsp;DELETE</button>
+      <button class="mbtn sec" onclick="closeModal()">CANCEL</button>
+    </div>`;
+  document.getElementById('overlay').classList.add('open');
+}
+
+function confirmDelete(i){
+  if(i<0||i>=NODES.length) return;
+  const n=NODES[i];
+  addLog('warn','NODE REMOVED · '+n.id+' · '+n.name);
+  NODES.splice(i,1);
+  selIdx=Math.min(selIdx,Math.max(0,NODES.length-1));
+  closeModal();
+  renderNodes();
+  if(NODES.length) renderTelem(NODES[selIdx]);
+  else document.getElementById('telem').innerHTML='';
+}
+
+// ── FORM BUILDER ──
+function buildForm(n, defLat, defLon){
+  const isEdit=!!n;
+  const genId=()=>'!'+Math.floor(Math.random()*0xFFFFFFFF).toString(16).padStart(8,'0');
+  const dN  = isEdit?n.name     :'NODE-NEW';
+  const dId = isEdit?n.id       :genId();
+  const dLa = isEdit?n.lat      :(defLat??GW.lat+(Math.random()-.5)*.04);
+  const dLo = isEdit?n.lon      :(defLon??GW.lon+(Math.random()-.5)*.06);
+  const dHp = isEdit?n.hopLimit :2;
+  const dBt = isEdit?n.battery  :85;
+  const dTm = isEdit?n.temp     :22;
+  const dHm = isEdit?n.hum      :55;
+  const dPr = isEdit?n.pressure :1013;
+  const dRs = isEdit?n.rssi     :-60;
+  const dSn = isEdit?n.snr      :5;
+  const dCl = isEdit?n.color    :nextColor();
+
+  const initD = Math.sqrt(((dLa-GW.lat)*LAT_KM)**2+((dLo-GW.lon)*LON_KM)**2);
+  const initH = initD>MAX_DIRECT_KM ? Math.max(1,dHp):0;
+
+  const swatches = PALETTE.map(c=>`
+    <div class="swatch${c===dCl?' sel':''}" style="background:${c};box-shadow:0 0 7px ${c}88"
+         onclick="selectSwatch(this,'${c}')" data-color="${c}" title="${c}"></div>`).join('');
+
+  return `<div class="mform">
+    <div class="mrow2">
+      <div class="mf"><label>Name</label><input id="f-name" value="${dN}"></div>
+      <div class="mf"><label>Node ID</label><input id="f-id" value="${dId}"></div>
+    </div>
+    <div class="mrow2">
+      <div class="mf"><label>Latitude °N</label>
+        <input id="f-lat" type="number" step="0.0001" value="${dLa.toFixed(4)}" oninput="updateHopPrev()"></div>
+      <div class="mf"><label>Longitude °E</label>
+        <input id="f-lon" type="number" step="0.0001" value="${dLo.toFixed(4)}" oninput="updateHopPrev()"></div>
+    </div>
+    <div class="mrow1">
+      <div class="mf">
+        <label>Hop Limit: <span id="fhl" style="color:var(--pu)">${dHp}</span>
+          &nbsp;·&nbsp; Effective: <span id="fhe" style="color:${initH===0?'var(--g)':'var(--pu)'}">${initH===0?'DIRECT':initH+' hop(s)'}</span>
+        </label>
+        <input id="f-hop" type="range" min="0" max="5" value="${dHp}" oninput="updateHopPrev()">
+      </div>
+    </div>
+    <div class="hop-preview-box" id="hop-prev">
+      Distance to GW: <strong id="fp-d">${initD.toFixed(2)} km</strong> &nbsp;&middot;&nbsp;
+      Direct range threshold: <strong>${MAX_DIRECT_KM} km</strong><br>
+      Routing: <strong id="fp-r" style="color:${initH===0?'var(--g)':'var(--pu)'}">${initH===0?'⬤ DIRECT LINK':'◈ MESH — '+initH+' hop(s)'}</strong>
+    </div>
+    <div class="mrow2">
+      <div class="mf"><label>Battery %</label><input id="f-batt" type="number" min="0" max="100" value="${dBt}"></div>
+      <div class="mf"><label>Temperature °C</label><input id="f-temp" type="number" step="0.1" value="${dTm}"></div>
+    </div>
+    <div class="mrow2">
+      <div class="mf"><label>Humidity %</label><input id="f-hum" type="number" step="0.1" value="${dHm}"></div>
+      <div class="mf"><label>Pressure hPa</label><input id="f-press" type="number" step="0.1" value="${dPr}"></div>
+    </div>
+    <div class="mrow2">
+      <div class="mf"><label>RSSI dBm</label><input id="f-rssi" type="number" min="-120" max="-20" value="${dRs}"></div>
+      <div class="mf"><label>SNR dB</label><input id="f-snr" type="number" step="0.1" value="${dSn}"></div>
+    </div>
+    <div class="mf">
+      <label>Node Color &nbsp;<span id="fclv" style="color:${dCl};font-size:10px;">${dCl}</span></label>
+      <div class="color-swatches" id="swatches">${swatches}</div>
+      <input type="hidden" id="f-color" value="${dCl}">
+    </div>
+    <div class="mbtns">
+      <button class="mbtn" onclick="saveForm()">${isEdit?'✔&thinsp;UPDATE':'✚&thinsp;CREATE'}</button>
+      ${isEdit?`<button class="mbtn dng" onclick="deleteNode(${editIdx})">✕&thinsp;DELETE</button>`:''}
+      <button class="mbtn sec" onclick="closeModal()">CANCEL</button>
+    </div>
+  </div>`;
+}
+
+function selectSwatch(el,color){
+  document.querySelectorAll('.swatch').forEach(s=>s.classList.remove('sel'));
+  el.classList.add('sel');
+  const fi=document.getElementById('f-color');
+  if(fi) fi.value=color;
+  const lbl=document.getElementById('fclv');
+  if(lbl){ lbl.textContent=color; lbl.style.color=color; }
+}
+
+function wireForm(){
+  updateHopPrev();
+}
+
+function updateHopPrev(){
+  const lat=parseFloat(document.getElementById('f-lat')?.value)||GW.lat;
+  const lon=parseFloat(document.getElementById('f-lon')?.value)||GW.lon;
+  const hop=parseInt(document.getElementById('f-hop')?.value)||0;
+  const dist=Math.sqrt(((lat-GW.lat)*LAT_KM)**2+((lon-GW.lon)*LON_KM)**2);
+  const h=dist>MAX_DIRECT_KM?Math.max(1,hop):0;
+  const fhl=document.getElementById('fhl');
+  const fhe=document.getElementById('fhe');
+  const fpd=document.getElementById('fp-d');
+  const fpr=document.getElementById('fp-r');
+  if(fhl) fhl.textContent=hop;
+  if(fhe){ fhe.textContent=h===0?'DIRECT':h+' hop(s)'; fhe.style.color=h===0?'var(--g)':'var(--pu)'; }
+  if(fpd) fpd.textContent=dist.toFixed(2)+' km';
+  if(fpr){ fpr.textContent=h===0?'⬤ DIRECT LINK':'◈ MESH — '+h+' hop(s)'; fpr.style.color=h===0?'var(--g)':'var(--pu)'; }
+}
+
+function saveForm(){
+  const gv=id=>document.getElementById(id)?.value;
+  const gf=id=>parseFloat(gv(id))||0;
+  const gi=id=>parseInt(gv(id))||0;
+
+  const name     = gv('f-name')||'NODE';
+  const id       = gv('f-id')||'!00000000';
+  const lat      = gf('f-lat')||GW.lat;
+  const lon      = gf('f-lon')||GW.lon;
+  const hopLimit = gi('f-hop');
+  const battery  = clamp(gi('f-batt'),0,100);
+  const temp     = gf('f-temp');
+  const hum      = gf('f-hum');
+  const pressure = gf('f-press');
+  const rssi     = clamp(gi('f-rssi'),-120,-20);
+  const snr      = gf('f-snr');
+  const color    = gv('f-color')||'#00ffaa';
+
+  if(modalMode==='add'){
+    const n=mkNode(name,id,lat,lon,hopLimit,battery,temp,hum,pressure,rssi,snr,color);
+    NODES.push(n);
+    selIdx=NODES.length-1;
+    addLog('ok',`NODE ADDED · ${id} · ${name} · ${distKm(n).toFixed(2)}km · ${effHops(n)===0?'DIRECT':effHops(n)+' hop(s)'}`);
+    scheduleNodeAuto(n);
+  } else if(modalMode==='edit'&&editIdx!=null){
+    const n=NODES[editIdx];
+    Object.assign(n,{name,id,lat,lon,hopLimit,battery,voltage:3+(battery/100)*1.2,temp,hum,pressure,rssi,snr,color});
+    addLog('info',`NODE UPDATED · ${id} · ${name} · ${distKm(n).toFixed(2)}km`);
+  }
+  closeModal();
+  renderNodes();
+  renderTelem(NODES[selIdx]||NODES[0]);
+}
+
+/* ═══════════════════════════════════════════════
+   AUTO SIMULATION
+═══════════════════════════════════════════════ */
+function scheduleNodeAuto(node){
+  function tick(){
+    if(!NODES.includes(node)) return;
+    simulateTX(node);
+    setTimeout(tick, 2800+Math.random()*3000);
+  }
+  setTimeout(tick, 700+Math.random()*1200);
+}
+NODES.forEach((n,i)=>setTimeout(()=>scheduleNodeAuto(n),i*1200));
+
+setInterval(()=>{
+  NODES.forEach(n=>{ if(n.battery<20) addLog('warn',`LOW BATT · ${n.id} · ${n.battery}% · ${n.voltage.toFixed(3)}V`); });
+},20000);
+
+/* ═══════════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════════ */
+renderNodes();
+renderTelem(NODES[0]);
+addLog('info','Gateway boot · meshtastic.serial_interface connected');
+addLog('ok','Subscribed to meshtastic.receive · TELEMETRY_APP filter active');
+addLog('info','Allowed senders: '+NODES.map(n=>n.id).join(' · '));
+addLog('ok','/api/telemetry ready · timeout=10s · click map to place node');
+</script>
+</body>
+</html>
